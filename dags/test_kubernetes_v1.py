@@ -1,7 +1,11 @@
+import logging
+
 from airflow.sdk import DAG, task
 from kubernetes import client, config, watch
 from kubernetes.config import ConfigException
 from urllib3.exceptions import ReadTimeoutError
+
+log = logging.getLogger(__name__)
 
 with DAG(dag_id='test_kubernetes_v1', ) as dag:
     @task
@@ -12,10 +16,10 @@ with DAG(dag_id='test_kubernetes_v1', ) as dag:
             config.load_kube_config()
 
         v1 = client.CoreV1Api()
-        print("Listing pods with their IPs:")
+        log.info("Listing pods with their IPs:")
         ret = v1.list_pod_for_all_namespaces(watch=False)
         for i in ret.items:
-            print("%s\t%s\t%s" % (i.status.pod_ip, i.metadata.namespace, i.metadata.name))
+            log.info("%s\t%s\t%s" % (i.status.pod_ip, i.metadata.namespace, i.metadata.name))
 
 
     @task
@@ -30,15 +34,15 @@ with DAG(dag_id='test_kubernetes_v1', ) as dag:
         watcher = watch.Watch()
         try:
             for event in watcher.stream(v1.list_namespace, _request_timeout=60):
-                print("Event: %s %s" % (event['type'], event['object'].metadata.name))
+                log.info("Event: %s %s" % (event['type'], event['object'].metadata.name))
                 count -= 1
                 if not count:
                     watcher.stop()
 
         except ReadTimeoutError as rte:
-            print("read timeout :", rte)
+            log.error("read timeout :", rte)
 
-        print("Ended.")
+        log.info("Ended.")
 
 
     list_pods() >> watch_namespaces()
