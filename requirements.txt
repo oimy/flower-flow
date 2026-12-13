@@ -1,4 +1,22 @@
-apache-airflow==3.1.8
-apache-airflow-providers-fab==3.6.0
-apache-airflow-providers-cncf-kubernetes==10.15.0
-kubernetes==35.0.0
+# --- Core Frameworks & Task Orchestration ---
+apache-airflow==3.3.2
+apache-airflow-providers-mongo==5.5.1
+apache-airflow-providers-fab==3.10.1
+apache-airflow-providers-elasticsearch==6.10.0
+
+# --- Data Validation & Serialization ---
+pydantic==2.14.1
+
+# --- Database & Drivers ---
+pymongo==4.18.3
+
+# --- HTTP Client & Async Tools ---
+requests==2.34.2
+
+# --- Utilities & Helpers ---
+python-dateutil==2.9.0.post0
+
+# --- Deployment ---
+kubernetes==37.0.1
+pygithub==2.10.0
+pyyaml==6.0.3
