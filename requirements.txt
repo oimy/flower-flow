@@ -18,5 +18,6 @@ python-dateutil==2.9.0.post0
 
 # --- Deployment ---
 kubernetes==37.0.1
+docker==7.1.0
 pygithub==2.10.0
 pyyaml==6.0.3

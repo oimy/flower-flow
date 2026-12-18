@@ -5,3 +5,4 @@ values.yaml
 
 .venv/
 .idea/
+.private/
