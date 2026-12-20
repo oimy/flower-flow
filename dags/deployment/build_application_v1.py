@@ -47,18 +47,33 @@ with DAG(dag_id="build_application_v1"):
     def build(payload: dict) -> None:
         job = BuildJobModel.model_validate(payload["build_job_dict"])
         application = ApplicationModel.model_validate(payload["application_dict"])
+        client = FlowerClient.from_connection("api_flower")
 
         repo = GithubRepository()
-        download_result = repo.download(
-            author=application.project.owner,
-            name=application.project.name,
-            branch=application.project.branch,
-        )
-        log.info(download_result)
-
         download_dir_path: Path = repo.make_download_dir_path(application.project.name)
+        try:
+            download_result = repo.download(
+                author=application.project.owner,
+                name=application.project.name,
+                branch=application.project.branch,
+                path=download_dir_path,
+            )
+            log.info(download_result)
+        except Exception as e:
+            log.error("download failed", e)
+            try:
+                client.build_jobs.fail(
+                    job_srl=job.srl,
+                    reason=str(e)[:1000],
+                )
+            except Exception as status_exc:
+                log.error(
+                    "Failed to report ERROR status for job srl=%s: %s",
+                    job.srl,
+                    status_exc,
+                )
+            raise
 
-        client = FlowerClient.from_connection("api_flower")
         docker_api_client = docker.APIClient()
 
         try:
@@ -97,12 +112,12 @@ with DAG(dag_id="build_application_v1"):
 
             client.build_jobs.success(job.srl)
 
-        except Exception as exc:
-            log.exception("Build job failed srl=%s: %s", job.srl, exc)
+        except Exception as e:
+            log.exception("Build job failed srl=%s: %s", job.srl, e)
             try:
                 client.build_jobs.fail(
                     job_srl=job.srl,
-                    reason=str(exc)[:1000],
+                    reason=str(e)[:1000],
                 )
             except Exception as status_exc:
                 log.error(
