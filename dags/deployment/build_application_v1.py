@@ -5,6 +5,7 @@ import docker
 from airflow import DAG
 from airflow.exceptions import AirflowSkipException
 from airflow.sdk.definitions.decorators import task
+from docker.errors import ImageNotFound
 
 from lib.docker.auth import DockerHook
 from lib.docker.engine import DockerLogger
@@ -102,6 +103,11 @@ with DAG(dag_id="build_application_v1"):
                 decode=True,
             )
             docker_logger.consume(build_stream)
+
+            try:
+                docker_api_client.inspect_image(full_tag)
+            except ImageNotFound as inf:
+                raise RuntimeError(f"no image is inspected: {full_tag}") from inf
 
             client.build_jobs.progress(job_srl=job.srl, step=BuildStep.PUSH, message="")
             push_stream = docker_api_client.push(
