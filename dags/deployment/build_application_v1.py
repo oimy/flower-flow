@@ -6,7 +6,6 @@ from airflow import DAG
 from airflow.exceptions import AirflowSkipException
 from airflow.sdk.definitions.decorators import task
 
-from deployment import DIND_EXECUTOR_CONFIG
 from lib.docker.auth import DockerHook
 from lib.docker.engine import DockerLogger
 from lib.flower.client import FlowerClient
@@ -44,7 +43,7 @@ with DAG(dag_id="build_application_v1"):
         }
 
 
-    @task(executor_config=DIND_EXECUTOR_CONFIG)
+    @task
     def build(payload: dict) -> None:
         job = BuildJobModel.model_validate(payload["build_job_dict"])
         application = ApplicationModel.model_validate(payload["application_dict"])
@@ -75,12 +74,14 @@ with DAG(dag_id="build_application_v1"):
                 )
             raise
 
-        docker_api_client = docker.APIClient()
+        docker_hook = DockerHook()
+        docker_url = docker_hook.url or 'unix://var/run/docker.sock'
+        docker_api_client = docker.APIClient(docker_url)
 
         try:
             docker_api_client.ping()
 
-            docker_user = DockerHook.get_user()
+            docker_user = docker_hook.user
             docker_api_client.login(
                 username=docker_user.username,
                 password=docker_user.access_token,
