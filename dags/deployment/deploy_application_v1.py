@@ -93,6 +93,9 @@ with DAG(dag_id="deploy_application_v1", catchup=False):
         application = ApplicationModel.model_validate(setup_result["application_dict"])
         build_job = BuildJobModel.model_validate(setup_result["build_job_dict"])
 
+        log.info(f"# deploy job : {deploy_job.model_dump(mode='json')}")
+        log.info(f"# build job : {build_job.model_dump(mode='json')}")
+
         flower_client = FlowerClient.from_connection("api_flower")
 
         try:
