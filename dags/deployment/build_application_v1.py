@@ -44,7 +44,7 @@ with DAG(dag_id="build_application_v1"):
 
 
     @task
-    def download(payload: dict) -> dict | None:
+    def build(payload: dict) -> None:
         job = BuildJobModel.model_validate(payload["build_job_dict"])
         application = ApplicationModel.model_validate(payload["application_dict"])
 
@@ -57,19 +57,6 @@ with DAG(dag_id="build_application_v1"):
         log.info(download_result)
 
         download_dir_path: Path = repo.make_download_dir_path(application.project.name)
-
-        return {
-            "build_job_dict": job.model_dump(mode="json"),
-            "application_dict": application.model_dump(mode="json"),
-            "download_dir_path": str(download_dir_path),
-        }
-
-
-    @task
-    def build(payload: dict) -> None:
-        job = BuildJobModel.model_validate(payload["build_job_dict"])
-        application = ApplicationModel.model_validate(payload["application_dict"])
-        download_dir_path = Path(payload["download_dir_path"])
 
         client = FlowerClient.from_connection("api_flower")
         docker_api_client = docker.APIClient()
@@ -133,4 +120,4 @@ with DAG(dag_id="build_application_v1"):
                 pass
 
 
-    build(download(fetch_pending()))
+    build(fetch_pending())
