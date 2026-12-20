@@ -8,6 +8,7 @@ class DockerLogger:
 
     def __init__(self, log: Logger):
         self.log = log
+        self.messages = []
 
     def consume(self, stream: Generator):
         for message_dict in stream:
