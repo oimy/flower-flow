@@ -6,6 +6,7 @@ from airflow import DAG
 from airflow.exceptions import AirflowSkipException
 from airflow.sdk.definitions.decorators import task
 
+from deployment import DIND_EXECUTOR_CONFIG
 from lib.docker.auth import DockerHook
 from lib.docker.engine import DockerLogger
 from lib.flower.client import FlowerClient
@@ -43,7 +44,7 @@ with DAG(dag_id="build_application_v1"):
         }
 
 
-    @task
+    @task(executor_config=DIND_EXECUTOR_CONFIG)
     def build(payload: dict) -> None:
         job = BuildJobModel.model_validate(payload["build_job_dict"])
         application = ApplicationModel.model_validate(payload["application_dict"])
