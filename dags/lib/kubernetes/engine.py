@@ -54,18 +54,18 @@ class KubernetesDeploymentTracer:
                     message = container_status.state.waiting.message or reason
                     
                     if reason == "ContainerCreating":
-                        self._on_container_creating(reason)
+                        self._on_container_creating(message)
                         return False
 
                     if reason in ["ImagePullBackOff", "ErrImagePull"]:
-                        self._on_image_pull_back(reason)
+                        self._on_image_pull_back(message)
                         return False
 
                     if reason == "CrashLoopBackOff":
-                        self._on_crash_loop_back(reason)
+                        self._on_crash_loop_back(message)
                         return False
 
-                    self._on_waiting(reason)
+                    self._on_waiting(message)
                     return False
         
         if pod.status.phase == "Running":
@@ -84,7 +84,7 @@ class KubernetesDeploymentTracer:
                         return False
 
             self._on_failed("Unknown failure")
-            return False
+            return True
             
         return False
 

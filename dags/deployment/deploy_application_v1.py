@@ -165,7 +165,10 @@ with DAG(dag_id="deploy_application_v1", catchup=False):
         deployment = maker.deployments.make(
             name=deployment_name,
             namespace=application.namespace,
-            metadata_labels=maker.labels.make_all(labels=application.labels, location_type=LabelLocationType.DEPLOYMENT),
+            metadata_labels=maker.labels.make_all(
+                labels=application.labels,
+                location_type=LabelLocationType.DEPLOYMENT
+            ),
             spec=spec,
         )
 
@@ -175,23 +178,29 @@ with DAG(dag_id="deploy_application_v1", catchup=False):
             namespace=application.namespace
         )
 
-        def on_trace(step: DeployStep) -> Callable[..., None]:
+        def on_progress(step: DeployStep) -> Callable[..., None]:
             def inner(message: str) -> None:
-                log.debug(f"deploy step = {step} message = {message}")
-                flower_client.deploy_jobs.progress(
-                    job_srl=deploy_job.srl,
-                    step=step,
-                    message=message
-                )
+                flower_client.deploy_jobs.progress(job_srl=deploy_job.srl, step=step, message=message)
+
+            return inner
+
+        def on_done(step: DeployStep) -> Callable[..., None]:
+            def inner(message: str) -> None:
+                if step == DeployStep.RUNNING:
+                    flower_client.deploy_jobs.success(job_srl=deploy_job.srl)
+                    return
+                flower_client.deploy_jobs.progress(job_srl=deploy_job.srl, step=step, message=message)
+                flower_client.deploy_jobs.fail(deploy_job.srl, message)
 
             return inner
 
         tracer = KubernetesDeploymentTracer(apps_v1=apps_v1, core_v1=core_v1)
-        tracer.on_waiting(on_trace(DeployStep.WAITING))
-        tracer.on_container_creating(on_trace(DeployStep.CONTAINER_CREATING))
-        tracer.on_crash_loop_back(on_trace(DeployStep.CRASH_LOOP_BACK_OFF))
-        tracer.on_running(on_trace(DeployStep.RUNNING))
-        tracer.on_failed(on_trace(DeployStep.FAILED))
+        tracer.on_waiting(on_progress(DeployStep.WAITING))
+        tracer.on_container_creating(on_progress(DeployStep.CONTAINER_CREATING))
+        tracer.on_crash_loop_back(on_done(DeployStep.CRASH_LOOP_BACK_OFF))
+        tracer.on_image_pull_back(on_done(DeployStep.IMAGE_PULL_BACK_OFF))
+        tracer.on_running(on_done(DeployStep.RUNNING))
+        tracer.on_failed(on_done(DeployStep.FAILED))
 
         tracer.trace(name=deployment_name, namespace=application.namespace)
 
