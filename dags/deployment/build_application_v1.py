@@ -16,7 +16,7 @@ from lib.github.repository import GithubRepository
 
 log = logging.getLogger(__name__)
 
-with DAG(dag_id="build_application_v1"):
+with DAG(dag_id="build_application_v1", catchup=False, schedule="*/10 * * * *"):
     @task
     def fetch_pending() -> dict | None:
         flower_client = FlowerClient.from_connection("api_flower")

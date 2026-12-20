@@ -24,7 +24,7 @@ from lib.kubernetes.volume import KubernetesVolumeType
 
 log = logging.getLogger(__name__)
 
-with DAG(dag_id="deploy_application_v1", catchup=False):
+with DAG(dag_id="deploy_application_v1", catchup=False, schedule="*/10 * * * *"):
 
     @task
     def setup() -> dict | None:
