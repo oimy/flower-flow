@@ -124,11 +124,19 @@ class KubernetesContainerPort(BaseModel):
         if not isinstance(ports, list) or not ports:
             return []
 
-        return [
-            KubernetesContainerPort(container_port=port)
-            for port in ports
-            if isinstance(port, int)
-        ]
+        container_ports = []
+        for port in ports:
+            if isinstance(port, int):
+                container_ports.append(KubernetesContainerPort(container_port=port))
+            if not isinstance(port, dict) or 'containerPort' not in port:
+                continue
+            protocol = port.get('protocol', 'TCP')
+            name = port.get('name', 'http')
+            container_ports.append(
+                KubernetesContainerPort(name=name, container_port=port['containerPort'], protocol=protocol)
+            )
+
+        return container_ports
 
 
 class KubernetesContainer:
