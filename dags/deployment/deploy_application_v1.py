@@ -154,6 +154,7 @@ with DAG(dag_id="deploy_application_v1", catchup=False, schedule="*/10 * * * *")
         spec = maker.specs.make(
             name=application.name,
             replicas=application.deployment.replicas,
+            node_selector=application.deployment.etc_map.get('nodeSelector', {}),
             selector_labels=maker.labels.make_all(labels=application.labels, location_type=LabelLocationType.SELECTOR),
             template_labels=maker.labels.make_all(labels=application.labels, location_type=LabelLocationType.TEMPLATE),
             strategy=RollingUpdateStrategy.from_dict(application.deployment.etc_map.get('strategy', None)),
