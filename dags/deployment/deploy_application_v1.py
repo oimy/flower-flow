@@ -126,7 +126,7 @@ with DAG(dag_id="deploy_application_v1", catchup=False, schedule="*/10 * * * *")
                 field=secret_pair[0],
                 value=secret_pair[1]
             )
-            maker.secrets.apply(secret=secret, name=secret_name, namespace=application_model.namespace)
+            maker.secrets.apply(secret=secret)
 
         containers = list()
         for container_model in application_model.deployment.containers:
