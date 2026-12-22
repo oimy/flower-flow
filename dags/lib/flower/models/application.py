@@ -6,6 +6,7 @@ from lib.flower.models.environment import EnvironmentModel
 from lib.flower.models.label import LabelModel
 from lib.flower.models.project import ProjectModel
 from lib.flower.models.secret_storage import SecretStorageModel
+from lib.flower.models.service import ServiceModel
 from lib.flower.models.volume import VolumeModel
 
 
@@ -30,3 +31,4 @@ class ApplicationModel(CamelBaseModel):
     volumes: list[VolumeModel] = Field(default_factory=list)
     secret_storages: list[SecretStorageModel] = Field(default_factory=list)
     project: ProjectModel
+    services: list[ServiceModel] = Field(default_factory=list)

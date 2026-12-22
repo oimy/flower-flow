@@ -5,6 +5,7 @@ from lib.kubernetes.deployment import KubernetesDeployment
 from lib.kubernetes.label import KubernetesLabel
 from lib.kubernetes.namespace import KubernetesNamespace
 from lib.kubernetes.secret import KubernetesSecret
+from lib.kubernetes.service import KubernetesService
 from lib.kubernetes.spec import KubernetesSpec
 from lib.kubernetes.volume import KubernetesVolume
 
@@ -44,3 +45,7 @@ class KubernetesMaker:
     @property
     def secrets(self):
         return KubernetesSecret(core_v1=self.core_v1)
+
+    @property
+    def services(self):
+        return KubernetesService(core_v1=self.core_v1)
