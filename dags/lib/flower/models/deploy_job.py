@@ -30,3 +30,4 @@ class DeployJobModel(CamelBaseModel):
     message: str | None = None
     role_id: str
     secret_id: str
+    modified_at: str

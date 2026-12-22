@@ -8,6 +8,11 @@ class DeployJobApi(FlowerApi):
 
         return self._get(path, model=DeployJobModel).validate_all()
 
+    def get_progress_jobs(self) -> list[DeployJobModel]:
+        path = "/deploy/jobs/progress"
+
+        return self._get(path, model=DeployJobModel).validate_all()
+
     def create(self, build_job_srl: int, application_srl: int):
         path = "/deploy/jobs"
         body = {"applicationSrl": application_srl, "buildJobSrl": build_job_srl}
