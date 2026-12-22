@@ -12,13 +12,13 @@ class ServiceType(str, Enum):
 
     @staticmethod
     def from_name(name: str) -> 'ServiceType':
-        if name == 'ClusterIP':
+        if name == 'CLUSTER_IP':
             return ServiceType.CLUSTER_IP
-        if name == 'NodePort':
+        if name == 'NODE_PORT':
             return ServiceType.NODE_PORT
-        if name == 'LoadBalancer':
+        if name == 'LOAD_BALANCER':
             return ServiceType.LOAD_BALANCER
-        if name == 'ExternalName':
+        if name == 'EXTERNAL_NAME':
             return ServiceType.EXTERNAL_NAME
         raise ValueError(f'invalid service type: {name}')
 
