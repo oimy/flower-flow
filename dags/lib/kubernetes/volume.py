@@ -6,6 +6,8 @@ from kubernetes import client
 class KubernetesVolumeType(str, Enum):
     EMPTY_DIR = 'EMPTY_DIR'
     SECRET = 'SECRET'
+    CONFIG_MAP = 'CONFIG_MAP'
+    PERSISTENT_VOLUME_CLAIM = 'PERSISTENT_VOLUME_CLAIM'
 
     @staticmethod
     def from_name(name: str) -> 'KubernetesVolumeType':
@@ -13,6 +15,10 @@ class KubernetesVolumeType(str, Enum):
             return KubernetesVolumeType.EMPTY_DIR
         if name == 'SECRET':
             return KubernetesVolumeType.SECRET
+        if name == 'CONFIG_MAP':
+            return KubernetesVolumeType.CONFIG_MAP
+        if name == 'PERSISTENT_VOLUME_CLAIM':
+            return KubernetesVolumeType.PERSISTENT_VOLUME_CLAIM
 
         raise ValueError(f"invalid volume type: {name}")
 
@@ -44,6 +50,22 @@ class KubernetesVolume:
             return client.V1Volume(
                 name=name,
                 empty_dir=client.V1EmptyDirVolumeSource()
+            )
+
+        elif volume_type == KubernetesVolumeType.PERSISTENT_VOLUME_CLAIM:
+            return client.V1Volume(
+                name=name,
+                persistent_volume_claim=client.V1PersistentVolumeClaimVolumeSource(
+                    claim_name=secret_name
+                )
+            )
+
+        elif volume_type == KubernetesVolumeType.CONFIG_MAP:
+            return client.V1Volume(
+                name=name,
+                config_map=client.V1ConfigMapVolumeSource(
+                    name=secret_name
+                )
             )
 
         else:

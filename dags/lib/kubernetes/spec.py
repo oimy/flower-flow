@@ -26,6 +26,7 @@ class KubernetesSpec:
         self,
         name: str,
         replicas: int,
+        node_selector: dict[str, str] | None,
         selector_labels: dict[str, str],
         template_labels: dict[str, str],
         strategy: RollingUpdateStrategy | None,
@@ -42,6 +43,9 @@ class KubernetesSpec:
             spec=pod_spec
         )
 
+        if node_selector:
+            template.spec.node_selector = node_selector
+
         selector = client.V1LabelSelector(
             match_labels={"app": name, **selector_labels}
         )
@@ -52,7 +56,7 @@ class KubernetesSpec:
             template=template,
         )
 
-        if strategy is not None:
+        if strategy:
             spec.strategy = client.V1DeploymentStrategy(
                 type="RollingUpdate",
                 rolling_update=client.V1RollingUpdateDeployment(
