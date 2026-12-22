@@ -17,6 +17,7 @@ class VolumeSourceType(str, Enum):
     CONFIG_MAP = 'CONFIG_MAP'
     SECRET = 'SECRET'
     EMPTY_DIR = 'EMPTY_DIR'
+    PERSISTENT_VOLUME_CLAIM = 'PERSISTENT_VOLUME_CLAIM'
 
 
 class VolumeModel(CamelBaseModel):
