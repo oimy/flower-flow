@@ -25,8 +25,10 @@ class DockerHook:
         return DockerAuth(username=self.connection.login, access_token=self.connection.password)
 
     @property
-    def url(self) -> str:
+    def url(self) -> str | None:
         if not self.connection:
             self._refresh_connection()
 
+        if not self.connection.host or not self.connection.port:
+            return None
         return f'{self.connection.host}:{self.connection.port}'

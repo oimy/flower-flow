@@ -38,7 +38,6 @@ class TestOpen:
                 DockerImage.open(make_hook("tcp://docker", 2375))
         client.close.assert_called_once_with()
 
-    @pytest.mark.xfail(strict=True, reason="host가 비면 주소가 None:None이 되어 로컬 소켓을 쓰지 않습니다.")
     def test_uses_the_local_socket_without_a_host(self, client):
         with patch("lib.docker.image.APIClient", return_value=client) as api_client:
             DockerImage.open(make_hook(None, None))
