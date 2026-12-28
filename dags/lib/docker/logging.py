@@ -4,7 +4,7 @@ from typing import Any, Dict, Iterable, Optional
 
 
 class DockerStreamError(RuntimeError):
-    """Docker build/push 스트림에서 오류가 발생했을 때 송출합니다."""
+    pass
 
 
 class DockerLogger:

@@ -8,7 +8,7 @@ from airflow.sdk.definitions.decorators import task
 from docker.errors import ImageNotFound
 
 from lib.docker.auth import DockerHook
-from lib.docker.engine import DockerLogger
+from lib.docker.logging import DockerLogger
 from lib.flower.client import FlowerClient
 from lib.flower.models.application import ApplicationModel
 from lib.flower.models.build_job import BuildJobModel, BuildStep
