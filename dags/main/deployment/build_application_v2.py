@@ -26,18 +26,12 @@ with DAG(dag_id="build_application_v2", catchup=False, schedule="*/10 * * * *"):
     def build(build_job_dict: dict) -> dict:
         build_job = BuildJobModel.model_validate(build_job_dict)
 
-        flower_client = FlowerClient.from_connection()
-        application = flower_client.applications.get_application(srl=build_job.application_srl)
-        github_repository = GithubRepository()
-
-        with DockerImage.open() as docker_image:
-            BuildApplicationV2.build(
-                build_job=build_job,
-                application=application,
-                flower_client=flower_client,
-                github_repository=github_repository,
-                docker_image=docker_image,
-            )
+        application = BuildApplicationV2.build(
+            build_job=build_job,
+            flower_client=FlowerClient.from_connection(),
+            github_repository=GithubRepository(),
+            open_docker=DockerImage.open,
+        )
 
         return {
             "build_job_dict": build_job.model_dump(mode="json"),
@@ -50,15 +44,12 @@ with DAG(dag_id="build_application_v2", catchup=False, schedule="*/10 * * * *"):
         build_job = BuildJobModel.model_validate(build_job_dict)
         application = ApplicationModel.model_validate(application_dict)
 
-        flower_client = FlowerClient.from_connection()
-
-        with DockerImage.open() as docker_image:
-            BuildApplicationV2.push(
-                build_job=build_job,
-                application=application,
-                flower_client=flower_client,
-                docker_image=docker_image,
-            )
+        BuildApplicationV2.push(
+            build_job=build_job,
+            application=application,
+            flower_client=FlowerClient.from_connection(),
+            open_docker=DockerImage.open,
+        )
 
         return 0
 
