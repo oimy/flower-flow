@@ -1,6 +1,5 @@
 from enum import Enum
 from typing import TypeVar, Generic, Type, List
-from urllib.parse import urlencode
 
 import requests
 from pydantic import BaseModel
@@ -39,7 +38,7 @@ class ApiRequest(Generic[T]):
         param: dict = None,
         body: dict = None,
         headers: dict = None,
-        model: Type[T] = None
+        model: Type[T] = None,
     ):
         self.base_url = base_url
         self.auth = auth
@@ -103,12 +102,18 @@ class ApiRequest(Generic[T]):
 
         return response
 
-    def validate(self) -> T:
+    def validate_or_none(self) -> T | None:
         response = self.execute()
         response.raise_for_status()
         if self.model is None:
-            raise ValueError("model is not defined")
+            return None
         return self.model.model_validate(response.json())
+
+    def validate(self) -> T:
+        model: T | None = self.validate_or_none()
+        if model is None:
+            raise ValueError("model is not defined")
+        return model
 
     def validate_all(self) -> List[T]:
         response = self.execute()

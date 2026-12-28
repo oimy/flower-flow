@@ -3,6 +3,11 @@ from lib.flower.models.build_job import BuildJobModel, BuildStep
 
 
 class BuildJobApi(FlowerApi):
+    def poll_pending(self) -> BuildJobModel | None:
+        path = "/build/jobs/poll/pending"
+
+        return self._get(path, model=BuildJobModel).validate_or_none()
+
     def get_pendings(self) -> list[BuildJobModel]:
         path = "/build/jobs/pending"
 

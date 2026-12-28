@@ -33,7 +33,7 @@ class FlowerClient(ApiClient):
         self.auth = auth
 
     @staticmethod
-    def from_connection(connection_id: str) -> 'FlowerClient':
+    def from_connection(connection_id: str = "api_flower") -> 'FlowerClient':
         hook = BaseHook.get_connection(connection_id)
         auth_url = f"{hook.host}:{hook.port}"
         flower_url = f"{hook.host}:{hook.port}/app/flower/v1"
