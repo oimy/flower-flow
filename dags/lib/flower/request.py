@@ -106,13 +106,17 @@ class ApiRequest(Generic[T]):
         response = self.execute()
         response.raise_for_status()
         if self.model is None:
+            raise ValueError("model is not defined")
+        # 서버가 null을 반환하면 본문이 비어 있거나 "null"입니다.
+        content = response.json() if response.content else None
+        if content is None:
             return None
-        return self.model.model_validate(response.json())
+        return self.model.model_validate(content)
 
     def validate(self) -> T:
         model: T | None = self.validate_or_none()
         if model is None:
-            raise ValueError("model is not defined")
+            raise ValueError("response is empty")
         return model
 
     def validate_all(self) -> List[T]:

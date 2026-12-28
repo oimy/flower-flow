@@ -28,7 +28,16 @@ def test_poll_pending_returns_the_claimed_job():
     assert (job.srl, job.application_srl, job.image_tag) == (7, 10, "t1")
 
 
-@pytest.mark.xfail(strict=True, reason="validate_or_none이 빈 응답을 None으로 바꾸지 않습니다.")
 @pytest.mark.parametrize("body", [b"", b"null"])
 def test_poll_pending_returns_none_without_a_job(body):
     assert poll_pending(body) is None
+
+
+def test_get_rejects_an_empty_response():
+    response = Response()
+    response.status_code = 200
+    response._content = b""
+    api = BuildJobApi(Mock(base_url="http://flower"))
+    with patch("lib.flower.request.requests.get", return_value=response):
+        with pytest.raises(ValueError, match="response is empty"):
+            api.get(7)
