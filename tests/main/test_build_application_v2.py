@@ -1,3 +1,4 @@
+from datetime import timedelta
 from unittest.mock import create_autospec, patch
 
 import pytest
@@ -46,6 +47,17 @@ def test_runs_claim_build_and_push_in_order():
     assert set(dag.task_ids) == {"claim", "build", "push"}
     assert dag.get_task("build").upstream_task_ids == {"claim"}
     assert "build" in dag.get_task("push").upstream_task_ids
+
+
+def test_limits_concurrent_runs_and_execution_time():
+    dag = build_application_v2.task_claim.operator.dag
+
+    assert dag.max_active_runs == 1
+    assert {task.task_id: task.execution_timeout for task in dag.tasks} == {
+        "claim": timedelta(minutes=5),
+        "build": timedelta(hours=1),
+        "push": timedelta(minutes=30),
+    }
 
 
 def test_claim_skips_without_a_pending_job(flower_client):
