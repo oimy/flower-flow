@@ -5,3 +5,6 @@ values.yaml
 .venv/
 .idea/
 .private/
+.requests/
+.docs/
+__pycache__/
