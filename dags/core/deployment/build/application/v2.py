@@ -60,7 +60,8 @@ class BuildApplicationV2:
                 )
 
             return application
-        except BaseException as e:  # AirflowTaskTimeout은 Exception이 아니라 BaseException입니다.
+
+        except BaseException as e:
             _handle_fail(flower_client=flower_client, job_srl=build_job.srl, e=e)
             raise
 
@@ -80,6 +81,7 @@ class BuildApplicationV2:
                 )
 
             _handle_success(flower_client=flower_client, job_srl=build_job.srl)
-        except BaseException as e:  # AirflowTaskTimeout은 Exception이 아니라 BaseException입니다.
+
+        except BaseException as e:
             _handle_fail(flower_client=flower_client, job_srl=build_job.srl, e=e)
             raise
