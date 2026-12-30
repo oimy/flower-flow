@@ -140,7 +140,7 @@ class KubernetesContainerPort(BaseModel):
 
 
 class KubernetesContainer:
-    def make(
+    def make_init(
         self,
         name: str,
         image: str,
@@ -151,9 +151,6 @@ class KubernetesContainer:
         env: list[KubernetesEnvironment],
         volume_mounts: list[KubernetesVolumeMount],
         resources: KubernetesResourceRequirements | None,
-        startup_probe: KubernetesProbe | None,
-        liveness_probe: KubernetesProbe | None,
-        readiness_probe: KubernetesProbe | None,
     ) -> client.V1Container:
         v1_container_ports: list[client.V1ContainerPort] = [
             client.V1ContainerPort(
@@ -195,6 +192,35 @@ class KubernetesContainer:
                 limits=resources.limits,
                 requests=resources.requests
             )
+
+        return v1_container
+
+    def make(
+        self,
+        name: str,
+        image: str,
+        image_pull_policy: ImagePullPolicy,
+        command: list[str],
+        args: list[str],
+        ports: list[KubernetesContainerPort],
+        env: list[KubernetesEnvironment],
+        volume_mounts: list[KubernetesVolumeMount],
+        resources: KubernetesResourceRequirements | None,
+        startup_probe: KubernetesProbe | None,
+        liveness_probe: KubernetesProbe | None,
+        readiness_probe: KubernetesProbe | None,
+    ) -> client.V1Container:
+        v1_container = self.make_init(
+            name=name,
+            image=image,
+            image_pull_policy=image_pull_policy,
+            command=command,
+            args=args,
+            ports=ports,
+            env=env,
+            volume_mounts=volume_mounts,
+            resources=resources,
+        )
 
         if startup_probe:
             v1_container.startup_probe = client.V1Probe(

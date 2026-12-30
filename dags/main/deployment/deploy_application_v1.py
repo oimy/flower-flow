@@ -180,6 +180,7 @@ with DAG(dag_id="deploy_application_v1", catchup=False, schedule="*/10 * * * *")
                 location_type=LabelLocationType.TEMPLATE
             ),
             strategy=RollingUpdateStrategy.from_dict(application_model.deployment.etc_map.get('strategy', None)),
+            init_containers=list(),
             containers=containers,
             volumes=volumes
         )

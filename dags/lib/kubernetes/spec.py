@@ -30,10 +30,12 @@ class KubernetesSpec:
         selector_labels: dict[str, str],
         template_labels: dict[str, str],
         strategy: RollingUpdateStrategy | None,
+        init_containers: list[client.V1Container],
         containers: list[client.V1Container],
         volumes: list[client.V1Volume],
     ) -> client.V1DeploymentSpec:
         pod_spec = client.V1PodSpec(
+            init_containers=init_containers,
             containers=containers,
             volumes=volumes,
         )

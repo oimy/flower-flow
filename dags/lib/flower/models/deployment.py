@@ -12,6 +12,7 @@ class ContainerModel(CamelBaseModel):
     etc_map: dict[str, Any] = Field(default_factory=dict)
     image: str
     image_pull_policy: str
+    initialized: bool
     name: str
     probe_map: dict[str, Any] = Field(default_factory=dict)
     resource_map: dict[str, Any] = Field(default_factory=dict)
