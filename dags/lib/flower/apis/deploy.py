@@ -3,6 +3,11 @@ from lib.flower.models.deploy_job import DeployJobModel, DeployStep
 
 
 class DeployJobApi(FlowerApi):
+    def poll_pending(self) -> DeployJobModel | None:
+        path = "/deploy/jobs/poll/pending"
+
+        return self._get(path, model=DeployJobModel).validate_or_none()
+
     def get_pendings(self) -> list[DeployJobModel]:
         path = "/deploy/jobs/pending"
 

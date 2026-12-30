@@ -11,6 +11,9 @@ class KubernetesDeployment:
         self.apps_v1 = apps_v1
         self.log = logging.getLogger(__name__)
 
+    def read(self, name: str, namespace: str) -> client.V1Deployment:
+        return self.apps_v1.read_namespaced_deployment(name=name, namespace=namespace)
+
     def apply(self, deployment: client.V1Deployment, name: str, namespace: str):
         try:
             self.apps_v1.read_namespaced_deployment(
