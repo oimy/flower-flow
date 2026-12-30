@@ -82,7 +82,7 @@ class KubernetesResourceRequirements(BaseModel):
 
 class KubernetesProbe(BaseModel):
     path: str | None
-    port: str | None
+    port: int | str | None
     initial_delay_seconds: int | None
     period_seconds: int | None
     timeout_seconds: int | None
