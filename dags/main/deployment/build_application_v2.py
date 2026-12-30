@@ -31,7 +31,7 @@ with DAG(dag_id="build_application_v2", catchup=False, schedule="*/10 * * * *", 
         application = BuildApplicationV2.build(
             build_job=build_job,
             flower_client=FlowerClient.from_connection(),
-            github_repository=GithubRepository(),
+            github_repository=GithubRepository.from_connection(),
             open_docker=DockerImage.open,
         )
 

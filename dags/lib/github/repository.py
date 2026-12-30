@@ -1,7 +1,15 @@
 # %%
+import base64
+import logging
+import os
 import shutil
 import subprocess
 from pathlib import Path
+
+from airflow.sdk import BaseHook
+from airflow.sdk.exceptions import AirflowNotFoundException
+
+log = logging.getLogger(__name__)
 
 
 class GithubRepository:
@@ -10,11 +18,28 @@ class GithubRepository:
     def __init__(self, token: str = ""):
         self.token = token
 
-    def download(self, author: str, name: str, branch: str, path: Path):
+    @staticmethod
+    def from_connection(connection_id: str = "github") -> "GithubRepository":
+        try:
+            connection = BaseHook.get_connection(connection_id)
+        except AirflowNotFoundException:
+            log.warning("connection '%s' is not defined, only public repositories can be cloned", connection_id)
+            return GithubRepository()
+        return GithubRepository(token=connection.password or "")
+
+    def _make_git_env(self) -> dict[str, str]:
+        env = {**os.environ, "GIT_TERMINAL_PROMPT": "0"}
         if self.token:
-            repo_url = f"https://{self.token}@github.com/{author}/{name}.git"
-        else:
-            repo_url = f"https://github.com/{author}/{name}.git"
+            credential = base64.b64encode(f"x-access-token:{self.token}".encode()).decode()
+            env.update({
+                "GIT_CONFIG_COUNT": "1",
+                "GIT_CONFIG_KEY_0": "http.https://github.com/.extraHeader",
+                "GIT_CONFIG_VALUE_0": f"Authorization: Basic {credential}",
+            })
+        return env
+
+    def download(self, author: str, name: str, branch: str, path: Path):
+        repo_url = f"https://github.com/{author}/{name}.git"
         if path.exists():
             shutil.rmtree(path)
 
@@ -22,9 +47,13 @@ class GithubRepository:
             ["git", "clone", "--branch", branch, repo_url, str(path)],
             capture_output=True,
             text=True,
-            check=True,
-            timeout=300
+            timeout=300,
+            env=self._make_git_env(),
         )
+        if result.returncode != 0:
+            raise RuntimeError(
+                f"git clone failed: {author}/{name}@{branch} (exit {result.returncode}): {result.stderr.strip()}"
+            )
         return result
 
     def make_download_dir_path(self, name: str) -> Path:

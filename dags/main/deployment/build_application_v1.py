@@ -50,7 +50,7 @@ with DAG(dag_id="build_application_v1", catchup=False, schedule="*/10 * * * *"):
         application = ApplicationModel.model_validate(payload["application_dict"])
         client = FlowerClient.from_connection("api_flower")
 
-        repo = GithubRepository()
+        repo = GithubRepository.from_connection()
         download_dir_path: Path = repo.make_download_dir_path(application.project.name)
         try:
             download_result = repo.download(
@@ -61,7 +61,7 @@ with DAG(dag_id="build_application_v1", catchup=False, schedule="*/10 * * * *"):
             )
             log.info(download_result)
         except Exception as e:
-            log.error("download failed", e)
+            log.exception("download failed: %s", e)
             try:
                 client.build_jobs.fail(
                     job_srl=job.srl,
