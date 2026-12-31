@@ -1,3 +1,5 @@
+import base64
+import json
 import logging
 
 from kubernetes import client
@@ -24,6 +26,20 @@ class KubernetesSecret:
             metadata=metadata,
             type="Opaque",
             string_data={field: value}
+        )
+
+    def make_docker_registry(
+        self, name: str, namespace: str, registry: str, username: str, password: str
+    ) -> client.V1Secret:
+        auth = base64.b64encode(f"{username}:{password}".encode()).decode()
+        docker_config = {"auths": {registry: {"username": username, "password": password, "auth": auth}}}
+
+        return client.V1Secret(
+            api_version="v1",
+            kind="Secret",
+            metadata=client.V1ObjectMeta(name=name, namespace=namespace),
+            type="kubernetes.io/dockerconfigjson",
+            string_data={".dockerconfigjson": json.dumps(docker_config)}
         )
 
     def apply(self, secret: client.V1Secret):

@@ -1,6 +1,8 @@
 from kubernetes import client
 
 from core.deployment.deploy.application.secret import SecretFile
+from lib.docker.auth import DockerAuth
+from lib.docker.image import DOCKER_HUB_REGISTRY
 from lib.flower.models.application import ApplicationModel
 from lib.flower.models.deployment import ContainerModel
 from lib.flower.models.label import LabelLocationType
@@ -11,6 +13,8 @@ from lib.kubernetes.spec import RollingUpdateStrategy
 from lib.kubernetes.volume import KubernetesVolumeType
 
 DEPLOY_JOB_LABEL = "flower-flow/deploy-job-srl"
+
+IMAGE_PULL_SECRET = "docker-hub"
 
 
 def pod_labels(application_name: str, job_srl: int) -> dict[str, str]:
@@ -54,6 +58,18 @@ def make_secrets(
     return list(secrets.values())
 
 
+def make_image_pull_secret(
+    maker: KubernetesMaker, application: ApplicationModel, docker_auth: DockerAuth
+) -> client.V1Secret:
+    return maker.secrets.make_docker_registry(
+        name=IMAGE_PULL_SECRET,
+        namespace=application.namespace,
+        registry=DOCKER_HUB_REGISTRY,
+        username=docker_auth.username,
+        password=docker_auth.access_token,
+    )
+
+
 def make_deployment(
     maker: KubernetesMaker, application: ApplicationModel, image_tag: str, job_srl: int
 ) -> client.V1Deployment:
@@ -88,6 +104,7 @@ def make_deployment(
             )
             for volume in application.volumes
         ],
+        image_pull_secrets=[IMAGE_PULL_SECRET],
     )
     spec.template.spec.termination_grace_period_seconds = model.termination_grace_period_seconds
 

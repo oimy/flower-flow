@@ -1,15 +1,16 @@
 import json
-from unittest.mock import Mock, create_autospec
+from unittest.mock import Mock, PropertyMock, create_autospec
 
 import pytest
 import yaml
 from kubernetes import client
 
 from core.deployment.deploy.application import v2
-from core.deployment.deploy.application.manifest import DEPLOY_JOB_LABEL
+from core.deployment.deploy.application.manifest import DEPLOY_JOB_LABEL, IMAGE_PULL_SECRET
 from core.deployment.deploy.application.rollout import RolloutStatus
 from core.deployment.deploy.application.secret import format_secret
 from core.deployment.deploy.application.v2 import DeployApplicationV2, RolloutError
+from lib.docker.auth import DockerAuth, DockerHook
 from lib.flower.apis.application import ApplicationApi
 from lib.flower.apis.build import BuildJobApi
 from lib.flower.apis.deploy import DeployJobApi
@@ -53,10 +54,12 @@ class Env:
             KubernetesMaker.open,
             return_value=KubernetesMaker(core_v1=self.cluster.core, apps_v1=self.cluster.apps),
         )
+        self.docker_user = PropertyMock(return_value=DockerAuth(username="oimd", access_token="docker-token"))
         self.sleep = Mock()
 
         monkeypatch.setattr(FlowerClient, "from_connection", Mock(return_value=self.flower_client))
         monkeypatch.setattr(VaultAuth, "from_connection", self.open_vault)
+        monkeypatch.setattr(DockerHook, "user", self.docker_user)
         monkeypatch.setattr(KubernetesMaker, "open", self.open_kubernetes)
         monkeypatch.setattr(v2.time, "sleep", self.sleep)
 
@@ -79,6 +82,10 @@ class Env:
 
     def trace(self):
         DeployApplicationV2(deploy_job_srl=7).trace_deployment(rollout_timeout_second=600, poll_interval_second=5)
+
+    def applied_secrets(self) -> dict[str, client.V1Secret]:
+        calls = self.cluster.core.replace_namespaced_secret.call_args_list
+        return {call.kwargs["name"]: call.kwargs["body"] for call in calls}
 
     def cluster_writes(self) -> list[str]:
         return [
@@ -121,28 +128,29 @@ class TestApplySecrets:
         env.vaults.unwrap_secret_id.assert_called_once_with(secret_id="wrapped-7", token="user-token")
         env.vaults.approle_login.assert_called_once_with(role_id="role", secret_id="secret-id")
         env.vaults.get_secret.assert_called_once_with(secret_path="kv/flower", token="app-token")
-        secret = env.cluster.core.replace_namespaced_secret.call_args.kwargs["body"]
-        assert secret.string_data == {"app.yaml": "password: hunter2\n"}
+        assert env.applied_secrets()["flower-secret"].string_data == {"app.yaml": "password: hunter2\n"}
         env.deploy_jobs.fail.assert_not_called()
 
     def test_creates_a_missing_namespace_before_the_secrets(self, env):
         env.cluster.core.read_namespace.side_effect = client.ApiException(status=404)
         env.apply_secrets()
-        assert env.cluster_writes() == ["core.create_namespace", "core.replace_namespaced_secret"]
+        assert env.cluster_writes() == [
+            "core.create_namespace", "core.replace_namespaced_secret", "core.replace_namespaced_secret",
+        ]
         assert env.cluster.core.create_namespace.call_args.kwargs["body"].metadata.name == "apps"
 
-    def test_only_prepares_the_namespace_without_secret_storages(self, make_env):
+    def test_applies_only_the_image_pull_secret_without_secret_storages(self, make_env):
         env = make_env(secretStorages=[])
         env.apply_secrets()
         env.cluster.core.read_namespace.assert_called_once_with(name="apps")
-        assert env.cluster_writes() == []
+        assert list(env.applied_secrets()) == [IMAGE_PULL_SECRET]
         env.open_vault.assert_not_called()
         assert env.vaults.mock_calls == []
 
     def test_does_not_log_secrets(self, env, caplog):
         caplog.set_level("DEBUG")
         env.apply_secrets()
-        for secret in ("hunter2", "user-token", "secret-id", "app-token", "wrapped-7"):
+        for secret in ("hunter2", "user-token", "secret-id", "app-token", "wrapped-7", "docker-token"):
             assert secret not in caplog.text
 
     def test_fails_when_the_job_is_not_in_progress(self, env):
@@ -229,6 +237,11 @@ def fail_application_lookup(env, error):
     return env.apply_secrets
 
 
+def fail_docker_connection(env, error):
+    env.docker_user.side_effect = error
+    return env.apply_secrets
+
+
 def fail_vault_connection(env, error):
     env.open_vault.side_effect = error
     return env.apply_secrets
@@ -270,8 +283,8 @@ def fail_pod_lookup(env, error):
 
 
 @pytest.mark.parametrize("fail_step", [
-    fail_job_lookup, fail_application_lookup, fail_vault_connection, fail_vault, fail_kubernetes_open,
-    fail_apply_services, fail_build_job_lookup, fail_apply_deployment, fail_kubernetes_open_on_trace,
+    fail_job_lookup, fail_application_lookup, fail_docker_connection, fail_vault_connection, fail_vault,
+    fail_kubernetes_open, fail_apply_services, fail_build_job_lookup, fail_apply_deployment, fail_kubernetes_open_on_trace,
     fail_pod_lookup,
 ])
 class TestFailure:

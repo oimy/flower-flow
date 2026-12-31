@@ -5,6 +5,7 @@ from abc import ABCMeta
 from core.deployment.deploy.application.manifest import make_deployment, make_services, pod_labels
 from core.deployment.deploy.application.rollout import RolloutStatus, judge_rollout
 from core.deployment.deploy.application.secret import SecretFile
+from lib.docker.auth import DockerHook
 from lib.flower.client import FlowerClient
 from lib.flower.models.application import ApplicationModel
 from lib.flower.models.build_job import BuildJobModel
@@ -14,6 +15,9 @@ from lib.vault.auth import VaultAuth
 from lib.vault.secret import format_secret
 
 log = logging.getLogger(__name__)
+
+DOCKER_IMAGE_PULL_SECRET = "docker-hub"
+DOCKER_HUB_REGISTRY = "https://index.docker.io/v1/"
 
 
 class RolloutError(RuntimeError):
@@ -128,8 +132,19 @@ class DeployApplicationV2(DeployApplicationV2Run):
                 secret_file = SecretFile(secret_name=storage.name, file_name=storage.file_name, content=secret_content)
                 secret_files.append(secret_file)
 
+        docker_user = DockerHook().user
+
         with KubernetesMaker.open() as maker:
             maker.namespaces.put_namespace(self.application_model.namespace)
+
+            docker_secret = maker.secrets.make_docker_registry(
+                name=DOCKER_IMAGE_PULL_SECRET,
+                namespace=self.application_model.namespace,
+                registry=DOCKER_HUB_REGISTRY,
+                username=docker_user.username,
+                password=docker_user.access_token
+            )
+            maker.secrets.apply(secret=docker_secret)
 
             for secret_file in secret_files:
                 application_secret = maker.secrets.make(

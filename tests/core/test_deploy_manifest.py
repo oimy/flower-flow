@@ -1,11 +1,14 @@
+import base64
+import json
 from unittest.mock import Mock
 
 import pytest
 from kubernetes import client
 
-from core.deployment.deploy.application.manifest import DEPLOY_JOB_LABEL, make_deployment, make_secrets, \
-    make_services, pod_labels
+from core.deployment.deploy.application.manifest import DEPLOY_JOB_LABEL, IMAGE_PULL_SECRET, make_deployment, \
+    make_image_pull_secret, make_secrets, make_services, pod_labels
 from core.deployment.deploy.application.secret import SecretFile
+from lib.docker.auth import DockerAuth
 from lib.kubernetes import KubernetesMaker
 
 
@@ -49,6 +52,10 @@ class TestDeployment:
         assert spec.template.metadata.labels == {"app": "flower", "part": "pod", DEPLOY_JOB_LABEL: "7"}
         assert pod_labels("flower", 7).items() <= spec.template.metadata.labels.items()
 
+    def test_pulls_private_images_with_the_registry_secret(self, deploy, make_application):
+        pod = deploy(make_application()).spec.template.spec
+        assert [secret.name for secret in pod.image_pull_secrets] == [IMAGE_PULL_SECRET]
+
     def test_separates_init_containers_and_drops_their_probes(self, deploy, make_application, make_deployment_map):
         deployment_map = make_deployment_map("oimd/flower-api", "busybox:1")
         deployment_map["containers"][1]["initialized"] = True
@@ -88,6 +95,17 @@ def test_service_selects_the_application_pods(maker, make_application):
     [service] = make_services(maker, make_application())
     assert service.metadata.name == "flower-web"
     assert service.spec.selector == {"app": "flower"}
+
+
+def test_image_pull_secret_logs_in_to_docker_hub(maker, make_application):
+    secret = make_image_pull_secret(maker, make_application(), DockerAuth(username="oimd", access_token="token"))
+
+    assert (secret.metadata.name, secret.metadata.namespace) == (IMAGE_PULL_SECRET, "apps")
+    assert secret.type == "kubernetes.io/dockerconfigjson"
+    [(registry, login)] = json.loads(secret.string_data[".dockerconfigjson"])["auths"].items()
+    assert registry == "https://index.docker.io/v1/"
+    assert (login["username"], login["password"]) == ("oimd", "token")
+    assert base64.b64decode(login["auth"]) == b"oimd:token"
 
 
 def test_groups_files_of_the_same_secret(maker, make_application):

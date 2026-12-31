@@ -33,6 +33,7 @@ class KubernetesSpec:
         init_containers: list[client.V1Container],
         containers: list[client.V1Container],
         volumes: list[client.V1Volume],
+        image_pull_secrets: list[str] | None = None,
     ) -> client.V1DeploymentSpec:
         pod_spec = client.V1PodSpec(
             init_containers=init_containers,
@@ -44,6 +45,12 @@ class KubernetesSpec:
             metadata=client.V1ObjectMeta(labels={"app": name, **template_labels}),
             spec=pod_spec
         )
+
+        if image_pull_secrets:
+            template.spec.image_pull_secrets = [
+                client.V1LocalObjectReference(name=secret_name)
+                for secret_name in image_pull_secrets
+            ]
 
         if node_selector:
             template.spec.node_selector = node_selector
