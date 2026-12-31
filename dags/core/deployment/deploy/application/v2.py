@@ -2,15 +2,16 @@ import logging
 import time
 from abc import ABCMeta
 
-from core.deployment.deploy.application.manifest import make_deployment, make_secrets, make_services, pod_labels
+from core.deployment.deploy.application.manifest import make_deployment, make_services, pod_labels
 from core.deployment.deploy.application.rollout import RolloutStatus, judge_rollout
-from core.deployment.deploy.application.secret import read_secrets
+from core.deployment.deploy.application.secret import SecretFile
 from lib.flower.client import FlowerClient
 from lib.flower.models.application import ApplicationModel
 from lib.flower.models.build_job import BuildJobModel
 from lib.flower.models.deploy_job import DeployJobModel
 from lib.kubernetes import KubernetesMaker
 from lib.vault.auth import VaultAuth
+from lib.vault.secret import format_secret
 
 log = logging.getLogger(__name__)
 
@@ -50,8 +51,6 @@ class DeployApplicationV2Run(metaclass=ABCMeta):
 
 
 class DeployApplicationV2(DeployApplicationV2Run):
-    """작업 번호만 받고 나머지는 단계마다 조회합니다. 작업의 인증 정보가 XCom에 남지 않게 하기 위해서입니다."""
-
     def __init__(self, deploy_job_srl: int):
         self.deploy_job_srl = deploy_job_srl
 
@@ -59,6 +58,8 @@ class DeployApplicationV2(DeployApplicationV2Run):
         self._deploy_job_model: DeployJobModel | None = None
         self._application_model: ApplicationModel | None = None
         self._build_job_model: BuildJobModel | None = None
+
+        self._vault_auth: VaultAuth | None = None
 
     @property
     def flower_client(self) -> FlowerClient:
@@ -90,6 +91,13 @@ class DeployApplicationV2(DeployApplicationV2Run):
 
         return self._build_job_model
 
+    @property
+    def vault_auth(self) -> VaultAuth:
+        if not self._vault_auth:
+            self._vault_auth = VaultAuth.from_connection()
+
+        return self._vault_auth
+
     def apply_secrets(self):
         try:
             self._apply_secrets()
@@ -101,19 +109,38 @@ class DeployApplicationV2(DeployApplicationV2Run):
     def _apply_secrets(self):
         secret_files = []
         if self.application_model.secret_storages:
-            secret_files = read_secrets(
-                deploy_job=self.deploy_job_model,
-                application=self.application_model,
-                flower_client=self.flower_client,
-                vault_auth=VaultAuth.from_connection(),
+            user_token = self.flower_client.vaults.user_login(
+                username=self.vault_auth.username,
+                password=self.vault_auth.password
+            )
+            secret_id = self.flower_client.vaults.unwrap_secret_id(
+                secret_id=self.deploy_job_model.secret_id,
+                token=user_token
+            )
+            token = self.flower_client.vaults.approle_login(
+                role_id=self.deploy_job_model.role_id,
+                secret_id=secret_id
             )
 
+            for storage in self.application_model.secret_storages:
+                raw_secret_content = self.flower_client.vaults.get_secret(secret_path=storage.path, token=token)
+                secret_content = format_secret(form_type=storage.form_type, values=raw_secret_content)
+                secret_file = SecretFile(secret_name=storage.name, file_name=storage.file_name, content=secret_content)
+                secret_files.append(secret_file)
+
         with KubernetesMaker.open() as maker:
-            # 첫 단계이므로, 이후 단계가 쓸 네임스페이스를 시크릿이 없어도 만듭니다.
             maker.namespaces.put_namespace(self.application_model.namespace)
 
-            for secret in make_secrets(maker=maker, application=self.application_model, secret_files=secret_files):
-                maker.secrets.apply(secret=secret)
+            for secret_file in secret_files:
+                application_secret = maker.secrets.make(
+                    application_name=self.application_model.name,
+                    namespace=self.application_model.namespace,
+                    name=secret_file.secret_name,
+                    field=secret_file.file_name,
+                    value=secret_file.content,
+                )
+
+                maker.secrets.apply(secret=application_secret)
 
     def apply_services(self):
         try:

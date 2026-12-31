@@ -32,7 +32,6 @@ def read_secrets(
     flower_client: FlowerClient,
     vault_auth: VaultAuth,
 ) -> list[SecretFile]:
-    """Vault에서 시크릿을 읽습니다. 토큰과 시크릿은 로그나 XCom에 남기지 않습니다."""
     vaults = flower_client.vaults
     user_token = vaults.user_login(username=vault_auth.username, password=vault_auth.password)
     secret_id = vaults.unwrap_secret_id(secret_id=deploy_job.secret_id, token=user_token)
