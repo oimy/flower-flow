@@ -2,19 +2,24 @@ import logging
 import time
 from abc import ABCMeta
 
-from core.deployment.deploy.application.manifest import make_deployment, make_services, pod_labels
 from core.deployment.deploy.application.rollout import RolloutStatus, judge_rollout
-from core.deployment.deploy.application.secret import SecretFile
 from lib.docker.auth import DockerHook
 from lib.flower.client import FlowerClient
 from lib.flower.models.application import ApplicationModel
 from lib.flower.models.build_job import BuildJobModel
 from lib.flower.models.deploy_job import DeployJobModel
+from lib.flower.models.label import LabelLocationType
 from lib.kubernetes import KubernetesMaker
+from lib.kubernetes.container import ImagePullPolicy, KubernetesContainerPort, KubernetesEnvironment, KubernetesProbe, \
+    KubernetesResourceRequirements, KubernetesVolumeMount
+from lib.kubernetes.spec import RollingUpdateStrategy
+from lib.kubernetes.volume import KubernetesVolumeType
 from lib.vault.auth import VaultAuth
-from lib.vault.secret import format_secret
+from lib.vault.secret import SecretFile, format_secret
 
 log = logging.getLogger(__name__)
+
+DEPLOY_JOB_LABEL = "flower-flow/deploy-job-srl"
 
 DOCKER_IMAGE_PULL_SECRET = "docker-hub"
 DOCKER_HUB_REGISTRY = "https://index.docker.io/v1/"
@@ -38,6 +43,12 @@ def _find_job(flower_client: FlowerClient, job_srl: int) -> DeployJobModel:
         if job.srl == job_srl:
             return job
     raise ValueError(f"deploy job is not in progress: {job_srl}")
+
+
+def _repository_of(image: str) -> str:
+    repository = image.removeprefix("docker.io/").split("@")[0]
+    directory, separator, name = repository.rpartition("/")
+    return f"{directory}{separator}{name.split(':')[0]}"
 
 
 class DeployApplicationV2Run(metaclass=ABCMeta):
@@ -101,6 +112,11 @@ class DeployApplicationV2(DeployApplicationV2Run):
             self._vault_auth = VaultAuth.from_connection()
 
         return self._vault_auth
+
+    @property
+    def pod_labels(self) -> dict[str, str]:
+        """이 배포 작업이 만든 파드만 가리키는 라벨입니다."""
+        return {"app": self.application_model.name, DEPLOY_JOB_LABEL: str(self.deploy_job_srl)}
 
     def apply_secrets(self):
         try:
@@ -167,7 +183,19 @@ class DeployApplicationV2(DeployApplicationV2Run):
 
     def _apply_services(self):
         with KubernetesMaker.open() as maker:
-            for service in make_services(maker=maker, application=self.application_model):
+            for service_model in self.application_model.services:
+                service = maker.services.make(
+                    name=service_model.name,
+                    namespace=self.application_model.namespace,
+                    service_type=service_model.service_type,
+                    protocol=service_model.protocol_type,
+                    port=service_model.port,
+                    target_port=service_model.target_port,
+                    node_port=service_model.node_port,
+                )
+                # 파드의 app 라벨은 애플리케이션 이름이므로, 서비스 이름이 달라도 연결되게 합니다.
+                service.spec.selector = {"app": self.application_model.name}
+
                 maker.services.apply(service=service)
 
     def apply_deployment(self):
@@ -179,12 +207,80 @@ class DeployApplicationV2(DeployApplicationV2Run):
             raise
 
     def _apply_deployment(self):
+        deployment_model = self.application_model.deployment
+
+        # build_application_v2가 푸시하는 이미지 이름과 같아야 합니다.
+        built_repository = f"oimd/{self.application_model.project.name}"
+        built_image = f"{built_repository}:{self.build_job_model.image_tag}"
+        images = [
+            built_image
+            if _repository_of(container_model.image) in (built_repository, self.application_model.project.name)
+            else container_model.image
+            for container_model in deployment_model.containers
+        ]
+        if built_image not in images:
+            raise ValueError(f"no container uses the built image: {built_repository}")
+
         with KubernetesMaker.open() as maker:
-            deployment = make_deployment(
-                maker=maker,
-                application=self.application_model,
-                image_tag=self.build_job_model.image_tag,
-                job_srl=self.deploy_job_srl,
+            init_containers = []
+            containers = []
+            for container_model, image in zip(deployment_model.containers, images):
+                settings = dict(
+                    name=container_model.name,
+                    image=image,
+                    image_pull_policy=ImagePullPolicy.from_name(container_model.image_pull_policy),
+                    command=container_model.entrypoints,
+                    args=container_model.args,
+                    ports=KubernetesContainerPort.from_ports(container_model.etc_map.get("ports", [])),
+                    env=KubernetesEnvironment.from_models(self.application_model.environments),
+                    volume_mounts=KubernetesVolumeMount.from_models(
+                        self.application_model.volumes, container_srl=container_model.srl
+                    ),
+                    resources=KubernetesResourceRequirements.from_dict(container_model.resource_map),
+                )
+                if container_model.initialized:
+                    # Kubernetes는 초기화 컨테이너에 프로브가 있으면 배포를 거부합니다.
+                    init_containers.append(maker.containers.make_init(**settings))
+                    continue
+
+                containers.append(maker.containers.make(
+                    **settings,
+                    startup_probe=KubernetesProbe.from_dict(container_model.probe_map.get("startupProbe")),
+                    liveness_probe=KubernetesProbe.from_dict(container_model.probe_map.get("livenessProbe")),
+                    readiness_probe=KubernetesProbe.from_dict(container_model.probe_map.get("readinessProbe")),
+                ))
+
+            volumes = [
+                maker.volumes.make(
+                    name=volume_model.name,
+                    volume_type=KubernetesVolumeType.from_name(volume_model.source_type),
+                    secret_name=volume_model.source_name,
+                    secret_item_key=volume_model.source_key,
+                    secret_item_path=volume_model.source_key,
+                )
+                for volume_model in self.application_model.volumes
+            ]
+
+            labels = self.application_model.labels
+            spec = maker.specs.make(
+                name=self.application_model.name,
+                replicas=deployment_model.replicas,
+                node_selector=deployment_model.etc_map.get("nodeSelector", {}),
+                selector_labels=maker.labels.make_all(labels, LabelLocationType.SELECTOR),
+                template_labels={**maker.labels.make_all(labels, LabelLocationType.TEMPLATE), **self.pod_labels},
+                strategy=RollingUpdateStrategy.from_dict(deployment_model.etc_map.get("strategy")),
+                init_containers=init_containers,
+                containers=containers,
+                volumes=volumes,
+                image_pull_secrets=[DOCKER_IMAGE_PULL_SECRET],
+            )
+            spec.template.spec.termination_grace_period_seconds = deployment_model.termination_grace_period_seconds
+
+            deployment = maker.deployments.make(
+                name=self.application_model.name,
+                namespace=self.application_model.namespace,
+                metadata_labels=maker.labels.make_all(labels, LabelLocationType.DEPLOYMENT),
+                spec=spec,
             )
             maker.deployments.apply(
                 deployment=deployment,
@@ -223,7 +319,7 @@ class DeployApplicationV2(DeployApplicationV2Run):
                     ),
                     pods=maker.pods.find_all(
                         namespace=self.application_model.namespace,
-                        labels=pod_labels(self.application_model.name, self.deploy_job_srl)
+                        labels=self.pod_labels
                     ),
                 )
                 if status != reported:

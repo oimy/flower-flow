@@ -1,3 +1,4 @@
+import base64
 import json
 from unittest.mock import Mock, PropertyMock, create_autospec
 
@@ -6,10 +7,9 @@ import yaml
 from kubernetes import client
 
 from core.deployment.deploy.application import v2
-from core.deployment.deploy.application.manifest import DEPLOY_JOB_LABEL, IMAGE_PULL_SECRET
 from core.deployment.deploy.application.rollout import RolloutStatus
-from core.deployment.deploy.application.secret import format_secret
-from core.deployment.deploy.application.v2 import DeployApplicationV2, RolloutError
+from core.deployment.deploy.application.v2 import DEPLOY_JOB_LABEL, DOCKER_IMAGE_PULL_SECRET, \
+    DeployApplicationV2, RolloutError
 from lib.docker.auth import DockerAuth, DockerHook
 from lib.flower.apis.application import ApplicationApi
 from lib.flower.apis.build import BuildJobApi
@@ -21,6 +21,7 @@ from lib.flower.models.deploy_job import DeployJobModel, DeployStep
 from lib.flower.models.secret_storage import SecretFormType
 from lib.kubernetes import KubernetesMaker
 from lib.vault.auth import VaultAuth
+from lib.vault.secret import format_secret
 
 
 class Env:
@@ -143,9 +144,20 @@ class TestApplySecrets:
         env = make_env(secretStorages=[])
         env.apply_secrets()
         env.cluster.core.read_namespace.assert_called_once_with(name="apps")
-        assert list(env.applied_secrets()) == [IMAGE_PULL_SECRET]
+        assert list(env.applied_secrets()) == [DOCKER_IMAGE_PULL_SECRET]
         env.open_vault.assert_not_called()
         assert env.vaults.mock_calls == []
+
+    def test_image_pull_secret_logs_in_to_docker_hub(self, env):
+        env.apply_secrets()
+        secret = env.applied_secrets()[DOCKER_IMAGE_PULL_SECRET]
+
+        assert secret.metadata.namespace == "apps"
+        assert secret.type == "kubernetes.io/dockerconfigjson"
+        [(registry, login)] = json.loads(secret.string_data[".dockerconfigjson"])["auths"].items()
+        assert registry == "https://index.docker.io/v1/"
+        assert (login["username"], login["password"]) == ("oimd", "docker-token")
+        assert base64.b64decode(login["auth"]) == b"oimd:docker-token"
 
     def test_does_not_log_secrets(self, env, caplog):
         caplog.set_level("DEBUG")
@@ -163,7 +175,9 @@ class TestApplySecrets:
 def test_apply_services_applies_the_application_services(env):
     env.apply_services()
     assert env.cluster_writes() == ["core.replace_namespaced_service"]
-    assert env.cluster.core.replace_namespaced_service.call_args.kwargs["body"].metadata.name == "flower-web"
+    service = env.cluster.core.replace_namespaced_service.call_args.kwargs["body"]
+    assert service.metadata.name == "flower-web"
+    assert service.spec.selector == {"app": "flower"}
     env.deploy_jobs.fail.assert_not_called()
 
 
@@ -184,6 +198,86 @@ class TestApplyDeployment:
             env.apply_deployment()
         assert env.cluster_writes() == []
         env.deploy_jobs.fail.assert_called_once()
+
+
+@pytest.fixture
+def deploy(monkeypatch):
+    """배포 단계를 실행하고 클러스터에 적용된 Deployment를 돌려줍니다."""
+
+    def run(application) -> client.V1Deployment:
+        env = Env(monkeypatch, application)
+        env.apply_deployment()
+        return env.cluster.apps.replace_namespaced_deployment.call_args.kwargs["body"]
+
+    return run
+
+
+def images_of(deployment: client.V1Deployment) -> list[str]:
+    return [container.image for container in deployment.spec.template.spec.containers]
+
+
+class TestDeploymentManifest:
+    def test_applies_the_application_settings(self, deploy, make_application):
+        deployment = deploy(make_application())
+        pod = deployment.spec.template.spec
+        container = pod.containers[0]
+
+        assert (deployment.metadata.name, deployment.metadata.namespace) == ("flower", "apps")
+        assert deployment.metadata.labels == {"app": "flower", "part": "deployment"}
+        assert deployment.spec.replicas == 2
+        assert deployment.spec.strategy.rolling_update.max_surge == 1
+        assert pod.node_selector == {"disk": "ssd"}
+        assert pod.termination_grace_period_seconds == 45
+        assert pod.volumes[0].secret.secret_name == "flower-secret"
+        assert container.image == "oimd/flower-api:t1"
+        assert container.env[0].name == "PROFILE"
+        assert container.volume_mounts[0].mount_path == "/config"
+        assert container.readiness_probe.http_get.port == 8080
+
+    def test_marks_pods_but_not_the_selector_with_the_job(self, deploy, make_application):
+        # selector는 만든 뒤에 바꿀 수 없으므로 작업 번호가 들어가면 다음 배포가 실패합니다.
+        spec = deploy(make_application()).spec
+
+        assert spec.selector.match_labels == {"app": "flower", "part": "pod"}
+        assert spec.template.metadata.labels == {"app": "flower", "part": "pod", DEPLOY_JOB_LABEL: "7"}
+
+    def test_pulls_private_images_with_the_registry_secret(self, deploy, make_application):
+        pod = deploy(make_application()).spec.template.spec
+        assert [secret.name for secret in pod.image_pull_secrets] == [DOCKER_IMAGE_PULL_SECRET]
+
+    def test_separates_init_containers_and_drops_their_probes(self, deploy, make_application, make_deployment_map):
+        deployment_map = make_deployment_map("oimd/flower-api", "busybox:1")
+        deployment_map["containers"][1]["initialized"] = True
+        pod = deploy(make_application(deployment=deployment_map)).spec.template.spec
+
+        assert [(c.name, c.image) for c in pod.containers] == [("c0", "oimd/flower-api:t1")]
+        assert [(c.name, c.image) for c in pod.init_containers] == [("c1", "busybox:1")]
+        assert pod.containers[0].readiness_probe is not None
+        assert pod.init_containers[0].readiness_probe is None
+
+
+class TestImage:
+    @pytest.mark.parametrize("image", [
+        "oimd/flower-api", "oimd/flower-api:old", "docker.io/oimd/flower-api", "flower-api", "flower-api:latest",
+        "oimd/flower-api@sha256:abc",
+    ])
+    def test_tags_the_built_image(self, deploy, make_application, make_deployment_map, image):
+        application = make_application(deployment=make_deployment_map(image))
+        assert images_of(deploy(application)) == ["oimd/flower-api:t1"]
+
+    @pytest.mark.parametrize("image", [
+        "nginx/flower-api-gateway:1", "nginx/flower-api:1", "localhost:5000/flower-api", "redis:7",
+    ])
+    def test_keeps_other_images(self, deploy, make_application, make_deployment_map, image):
+        application = make_application(deployment=make_deployment_map("oimd/flower-api", image))
+        assert images_of(deploy(application)) == ["oimd/flower-api:t1", image]
+
+    def test_rejects_an_application_that_does_not_use_the_built_image(
+        self, deploy, make_application, make_deployment_map
+    ):
+        application = make_application(deployment=make_deployment_map("redis:7"))
+        with pytest.raises(ValueError, match="oimd/flower-api"):
+            deploy(application)
 
 
 class TestTrace:
